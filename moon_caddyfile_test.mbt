@@ -292,4 +292,107 @@ test "reporters produce valid Text, JSON, Markdown, SARIF, and Mermaid outputs" 
   let mermaid = @moon_caddyfile.render_mermaid(parsed.caddyfile)
   assert_true(mermaid.contains("flowchart LR"))
   assert_true(mermaid.contains("127.0.0.1:4000"))
+
+  let dot = @moon_caddyfile.render_dot(parsed.caddyfile)
+  assert_true(dot.contains("digraph caddyfile"))
+  assert_true(dot.contains("127.0.0.1:4000"))
+
+  let html = @moon_caddyfile.render_html(report)
+  assert_true(html.contains("<!doctype html>"))
+  assert_true(html.contains("CF005"))
+}
+
+///|
+test "env_check extracts placeholders, finds missing vars, and renders .env.example" {
+  let src =
+    #|{$DOMAIN:localhost} {
+    #|  basic_auth /admin/* {
+    #|    admin {$ADMIN_HASH}
+    #|  }
+    #|  reverse_proxy {$API_UPSTREAM}
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+  let refs = @moon_caddyfile.extract_env_placeholders(cf)
+  assert_eq(refs.length(), 3)
+  assert_eq(refs[0].name, "DOMAIN")
+  assert_eq(refs[0].default_value, Some("localhost"))
+
+  let missing = @moon_caddyfile.find_missing_env_vars(cf, [
+    ("ADMIN_HASH", "secret"),
+  ])
+  assert_eq(missing, ["API_UPSTREAM"])
+
+  let env_tpl = @moon_caddyfile.render_env_example(cf)
+  assert_true(env_tpl.contains("DOMAIN=localhost"))
+  assert_true(env_tpl.contains("ADMIN_HASH="))
+  assert_true(env_tpl.contains("API_UPSTREAM="))
+}
+
+///|
+test "diff_caddyfiles detects added sites, changed upstreams, and new/resolved findings" {
+  let before_src =
+    #|api.example.com {
+    #|  header {
+    #|    Strict-Transport-Security "max-age=31536000"
+    #|    X-Content-Type-Options nosniff
+    #|    X-Frame-Options DENY
+    #|  }
+    #|  reverse_proxy 127.0.0.1:8080
+    #|}
+  let after_src =
+    #|api.example.com {
+    #|  header {
+    #|    Strict-Transport-Security "max-age=31536000"
+    #|    X-Content-Type-Options nosniff
+    #|    X-Frame-Options DENY
+    #|  }
+    #|  reverse_proxy 127.0.0.1:9090
+    #|}
+    #|http://files.example.com {
+    #|  file_server browse
+    #|}
+  let diff = @moon_caddyfile.diff_caddyfiles(
+    @moon_caddyfile.parse(before_src).caddyfile,
+    @moon_caddyfile.parse(after_src).caddyfile,
+  )
+  assert_eq(diff.added_sites, ["http://files.example.com"])
+  assert_eq(diff.removed_sites.length(), 0)
+  assert_eq(diff.added_upstreams, ["api.example.com -> 127.0.0.1:9090"])
+  assert_eq(diff.removed_upstreams, ["api.example.com -> 127.0.0.1:8080"])
+  assert_eq(diff.new_findings.length(), 1)
+  assert_eq(diff.new_findings[0].rule_id, "CF006")
+
+  let md = @moon_caddyfile.render_diff_markdown(diff)
+  assert_true(md.contains("+1 / -0"))
+}
+
+///|
+test "inspect_policies summarizes TLS modes, headers, and wildcard CORS" {
+  let src =
+    #|internal.local {
+    #|  tls internal
+    #|  header Access-Control-Allow-Origin *
+    #|  reverse_proxy 127.0.0.1:3000
+    #|}
+    #|custom.example.com {
+    #|  tls /etc/ssl/cert.pem /etc/ssl/key.pem
+    #|  header {
+    #|    Strict-Transport-Security "max-age=31536000"
+    #|    X-Content-Type-Options nosniff
+    #|    X-Frame-Options DENY
+    #|  }
+    #|  file_server
+    #|}
+  let policies = @moon_caddyfile.inspect_policies(
+    @moon_caddyfile.parse(src).caddyfile,
+  )
+  assert_eq(policies.length(), 2)
+  assert_eq(policies[0].tls_mode, @moon_caddyfile.TlsMode::InternalCa)
+  assert_eq(policies[0].allows_wildcard_cors, true)
+  assert_eq(
+    policies[1].tls_mode,
+    @moon_caddyfile.TlsMode::CustomCert("/etc/ssl/cert.pem", "/etc/ssl/key.pem"),
+  )
+  assert_eq(policies[1].has_hsts, true)
+  assert_eq(policies[1].allows_wildcard_cors, false)
 }
