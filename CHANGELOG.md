@@ -2,6 +2,13 @@
 
 All notable changes to `moon_caddyfile` are documented in this file.
 
+## [0.1.1] - 2026-12-21
+
+### Fixed & Improved
+- **Heredoc Lexing (`lexer.mbt`)**: Fixed Caddy v2 heredoc closing-marker handling so trailing tokens (such as HTTP status codes like `HTML 200` or inline comments) on the closing marker line are parsed as arguments of the same directive, with standard Caddy v2 leading-indentation dedenting.
+- **Caddy v2 Directive Ordering (`router.mbt`)**: Implemented full Caddy v2 standard HTTP directive ordering (`directive_order`), matcher specificity sorting (longest path / named matcher before catch-all), `handle_path` prefix stripping, `rewrite` / `uri strip_prefix` path mutation, literal-order preservation inside `route { ... }`, and global `order <dir> first|last|before|after` overrides.
+- **Tests**: Expanded blackbox test suite from 14 to 18 tests with dedicated regression tests for Heredoc closing-line status codes and Caddy v2 directive ordering.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

@@ -12,6 +12,8 @@ pub fn audit_source(String) -> (AuditReport, Array[ParseError])
 
 pub fn diff_caddyfiles(Caddyfile, Caddyfile) -> ConfigDiff
 
+pub fn directive_order(Caddyfile) -> Array[String]
+
 pub fn expand_snippets(Caddyfile) -> ExpansionResult
 
 pub fn explain_route(Caddyfile, RequestContext) -> RouteExplanation

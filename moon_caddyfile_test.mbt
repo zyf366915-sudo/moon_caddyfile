@@ -31,9 +31,9 @@ test "lex quotes, raw strings, placeholders, comments, and heredocs" {
     #|example.com {
     #|  respond /hello "Hello, \"World\"" 200
     #|  respond /raw `raw \n text` 200
-    #|  respond /html <<HTML 200
+    #|  respond /html <<HTML
     #|    <h1>Hi</h1>
-    #|  HTML
+    #|    HTML 200
     #|  reverse_proxy {$BACKEND_ADDR}
     #|}
   let res = @moon_caddyfile.parse(src)
@@ -42,7 +42,9 @@ test "lex quotes, raw strings, placeholders, comments, and heredocs" {
   assert_eq(dirs.length(), 4)
   assert_eq(dirs[0].args[1], "Hello, \"World\"")
   assert_eq(dirs[1].args[1], "raw \\n text")
-  assert_true(dirs[2].args[1].contains("<h1>Hi</h1>"))
+  assert_eq(dirs[2].args[0], "/html")
+  assert_eq(dirs[2].args[1], "<h1>Hi</h1>")
+  assert_eq(dirs[2].args[2], "200")
   assert_eq(dirs[3].args[0], "{$BACKEND_ADDR}")
 }
 
@@ -395,4 +397,161 @@ test "inspect_policies summarizes TLS modes, headers, and wildcard CORS" {
   )
   assert_eq(policies[1].has_hsts, true)
   assert_eq(policies[1].allows_wildcard_cors, false)
+}
+
+///|
+test "heredoc closing line supports trailing status code, comments, and dedent" {
+  let src =
+    #|example.com {
+    #|  respond /page <<HTML
+    #|      <html>
+    #|        <body>OK</body>
+    #|      </html>
+    #|      HTML 201 # created
+    #|  respond /err <<EOF
+    #|    not found
+    #|    EOF 404
+    #|}
+  let res = @moon_caddyfile.parse(src)
+  assert_eq(res.errors.length(), 0)
+  let dirs = res.caddyfile.sites[0].directives
+  assert_eq(dirs.length(), 2)
+  assert_eq(dirs[0].args[0], "/page")
+  assert_eq(dirs[0].args[1], "<html>\n  <body>OK</body>\n</html>")
+  assert_eq(dirs[0].args[2], "201")
+  assert_eq(dirs[1].args[0], "/err")
+  assert_eq(dirs[1].args[1], "not found")
+  assert_eq(dirs[1].args[2], "404")
+}
+
+///|
+test "ordinary site block follows Caddy v2 standard directive order" {
+  // Written in reverse of Caddy's directive order:
+  // file_server (35) -> reverse_proxy (33) -> respond (31) -> redir (11)
+  let src =
+    #|app.example.com {
+    #|  file_server
+    #|  reverse_proxy /api/* 127.0.0.1:8080
+    #|  respond /api/ping "pong" 200
+    #|  redir /api/legacy https://new.example.com 301
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+
+  // `redir` beats `reverse_proxy` and `file_server`
+  let r1 = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="app.example.com",
+      path="/api/legacy",
+    ),
+  )
+  assert_eq(r1.matched_handler, Some("redir"))
+
+  // `respond` beats `reverse_proxy` and `file_server`
+  let r2 = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="app.example.com",
+      path="/api/ping",
+    ),
+  )
+  assert_eq(r2.matched_handler, Some("respond"))
+
+  // `reverse_proxy` beats `file_server` even when `file_server` is listed first
+  let r3 = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="app.example.com",
+      path="/api/users",
+    ),
+  )
+  assert_eq(r3.matched_handler, Some("reverse_proxy"))
+  assert_eq(r3.matched_args, ["127.0.0.1:8080"])
+
+  // Unmatched path falls through to `file_server`
+  let r4 = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="app.example.com",
+      path="/index.html",
+    ),
+  )
+  assert_eq(r4.matched_handler, Some("file_server"))
+}
+
+///|
+test "handle/handle_path sort by path specificity, strip prefix, and route preserves literal order" {
+  let src =
+    #|shop.example.com {
+    #|  handle {
+    #|    respond "fallback" 404
+    #|  }
+    #|  handle /api/* {
+    #|    reverse_proxy 10.0.0.1:8080
+    #|  }
+    #|  handle_path /api/v2/* {
+    #|    reverse_proxy /orders 10.0.0.2:9000
+    #|  }
+    #|}
+    #|literal.example.com {
+    #|  route {
+    #|    file_server
+    #|    respond "never reached" 200
+    #|  }
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+
+  // Longer `handle_path /api/v2/*` beats catch-all `handle` and `/api/*`, and strips `/api/v2` -> `/orders`
+  let r1 = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="shop.example.com",
+      path="/api/v2/orders",
+    ),
+  )
+  assert_eq(r1.matched_handler, Some("reverse_proxy"))
+  assert_eq(r1.matched_args, ["10.0.0.2:9000"])
+
+  // Inside `route { ... }`, literal source order is preserved (`file_server` wins over `respond`)
+  let r2 = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="literal.example.com",
+      path="/anything",
+    ),
+  )
+  assert_eq(r2.matched_handler, Some("file_server"))
+}
+
+///|
+test "global order directive overrides standard directive order and rewrite runs before handlers" {
+  let src =
+    #|{
+    #|  order file_server before reverse_proxy
+    #|}
+    #|override.example.com {
+    #|  reverse_proxy 127.0.0.1:8080
+    #|  file_server
+    #|}
+    #|rewrite.example.com {
+    #|  reverse_proxy /v2/items 10.0.0.9:8080
+    #|  rewrite /items /v2/items
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+
+  let r1 = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(host="override.example.com", path="/"),
+  )
+  assert_eq(r1.matched_handler, Some("file_server"))
+
+  let r2 = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="rewrite.example.com",
+      path="/items",
+    ),
+  )
+  assert_eq(r2.matched_handler, Some("reverse_proxy"))
+  assert_eq(r2.matched_args, ["10.0.0.9:8080"])
 }

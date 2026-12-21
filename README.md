@@ -15,8 +15,8 @@ Pure MoonBit **Caddyfile** parser, canonical formatter, snippet expander, reques
   - Recursive `import <snippet> [args...]` expansion with `{args[0]}` / `{args.0}` placeholder substitution and circular import detection.
 - **Security & Best-Practice Auditor (`audit`, `audit_source`)**:
   - Built-in rules `CF001`–`CF010` covering undefined/circular snippet imports, duplicate site addresses, `auto_https off`, plain HTTP reverse proxies, `file_server browse`, missing HTTPS security headers, empty `reverse_proxy`, undefined `@matcher` references, and hardcoded credentials.
-- **Deterministic Request Route Simulator (`explain_route`)**:
-  - Evaluates exact host, wildcard host (`*.example.com`), catch-all port, inline path globs, named matchers (`path`, `method`, `header`), and `handle` / `handle_path` blocks with a step-by-step trace.
+- **Deterministic Request Route Simulator (`explain_route`, `directive_order`)**:
+  - Follows Caddy v2's standard HTTP directive execution order (`redir` → `rewrite`/`uri` → `handle`/`handle_path` → `route` → `respond` → `reverse_proxy` → `file_server`), matcher specificity sorting, global `order` overrides, `handle_path` prefix stripping, and literal-order preservation inside `route { ... }` blocks, producing a step-by-step evaluation trace.
 - **Environment Placeholder Validator (`extract_env_placeholders`, `find_missing_env_vars`, `render_env_example`)**:
   - Scans all `{$VAR}` and `{$VAR:default}` placeholders, detects missing required environment variables before deployment, and generates `.env.example` templates.
 - **Snapshot Diff & Regression Gate (`diff_caddyfiles`, `render_diff_markdown`)**:
