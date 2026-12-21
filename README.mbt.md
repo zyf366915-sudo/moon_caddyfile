@@ -17,12 +17,20 @@ Pure MoonBit **Caddyfile** parser, canonical formatter, snippet expander, reques
   - Built-in rules `CF001`–`CF010` covering undefined/circular snippet imports, duplicate site addresses, `auto_https off`, plain HTTP reverse proxies, `file_server browse`, missing HTTPS security headers, empty `reverse_proxy`, undefined `@matcher` references, and hardcoded credentials.
 - **Deterministic Request Route Simulator (`explain_route`)**:
   - Evaluates exact host, wildcard host (`*.example.com`), catch-all port, inline path globs, named matchers (`path`, `method`, `header`), and `handle` / `handle_path` blocks with a step-by-step trace.
+- **Environment Placeholder Validator (`extract_env_placeholders`, `find_missing_env_vars`, `render_env_example`)**:
+  - Scans all `{$VAR}` and `{$VAR:default}` placeholders, detects missing required environment variables before deployment, and generates `.env.example` templates.
+- **Snapshot Diff & Regression Gate (`diff_caddyfiles`, `render_diff_markdown`)**:
+  - Compares baseline vs. candidate Caddyfiles to report added/removed sites, changed upstreams, and newly introduced or resolved audit findings.
+- **TLS & CORS Policy Inspector (`inspect_policies`)**:
+  - Summarizes per-site TLS mode (`AutoHttps`, `InternalCa`, `CustomCert`, `Disabled`), security headers, and wildcard CORS exposure.
 - **Multi-Format Exporters**:
   - `render_text` — Human-readable CLI summary
   - `render_json` — Structured JSON report
   - `render_markdown` — Markdown audit table
   - `render_sarif` — SARIF 2.1.0 for GitHub Code Scanning / CI
   - `render_mermaid` — Mermaid `flowchart LR` site-to-upstream topology
+  - `render_dot` — Graphviz DOT topology graph
+  - `render_html` — Self-contained offline HTML audit dashboard
 
 ## Quick Start / 快速上手
 

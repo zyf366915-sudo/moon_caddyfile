@@ -10,21 +10,37 @@ pub fn audit(Caddyfile) -> AuditReport
 
 pub fn audit_source(String) -> (AuditReport, Array[ParseError])
 
+pub fn diff_caddyfiles(Caddyfile, Caddyfile) -> ConfigDiff
+
 pub fn expand_snippets(Caddyfile) -> ExpansionResult
 
 pub fn explain_route(Caddyfile, RequestContext) -> RouteExplanation
 
+pub fn extract_env_placeholders(Caddyfile) -> Array[EnvPlaceholder]
+
 pub fn extract_upstreams(Caddyfile) -> Array[UpstreamTarget]
+
+pub fn find_missing_env_vars(Caddyfile, Array[(String, String)]) -> Array[String]
 
 pub fn format(Caddyfile) -> String
 
 pub fn format_source(String) -> (String, Array[ParseError])
+
+pub fn inspect_policies(Caddyfile) -> Array[SitePolicySummary]
 
 pub fn lex(String) -> LexResult
 
 pub fn parse(String) -> ParseResult
 
 pub fn parse_site_address(String) -> SiteAddress
+
+pub fn render_diff_markdown(ConfigDiff) -> String
+
+pub fn render_dot(Caddyfile) -> String
+
+pub fn render_env_example(Caddyfile) -> String
+
+pub fn render_html(AuditReport) -> String
 
 pub fn render_json(AuditReport) -> String
 
@@ -60,10 +76,27 @@ pub struct Caddyfile {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct ConfigDiff {
+  added_sites : Array[String]
+  removed_sites : Array[String]
+  added_upstreams : Array[String]
+  removed_upstreams : Array[String]
+  new_findings : Array[Finding]
+  resolved_findings : Array[Finding]
+}
+
+#derive(Eq, @debug.Debug)
 pub struct Directive {
   name : String
   args : Array[String]
   block : Array[Directive]
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub struct EnvPlaceholder {
+  name : String
+  default_value : String?
   span : Span
 }
 
@@ -160,6 +193,16 @@ pub struct SiteBlock {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct SitePolicySummary {
+  site : String
+  tls_mode : TlsMode
+  has_hsts : Bool
+  has_nosniff : Bool
+  has_frame_options : Bool
+  allows_wildcard_cors : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub struct Snippet {
   name : String
   directives : Array[Directive]
@@ -172,6 +215,14 @@ pub struct Span {
   col : Int32
 }
 pub fn Span::new(Int32, Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TlsMode {
+  AutoHttps
+  InternalCa
+  CustomCert(String, String)
+  Disabled
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Token {
