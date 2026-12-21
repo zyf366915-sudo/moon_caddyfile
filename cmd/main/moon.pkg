@@ -1,0 +1,5 @@
+import {
+  "zyf366915-sudo/moon_caddyfile" @caddy,
+}
+
+pkgtype(kind: "executable")

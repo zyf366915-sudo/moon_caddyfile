@@ -1,0 +1,205 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "zyf366915-sudo/moon_caddyfile"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn audit(Caddyfile) -> AuditReport
+
+pub fn audit_source(String) -> (AuditReport, Array[ParseError])
+
+pub fn expand_snippets(Caddyfile) -> ExpansionResult
+
+pub fn explain_route(Caddyfile, RequestContext) -> RouteExplanation
+
+pub fn extract_upstreams(Caddyfile) -> Array[UpstreamTarget]
+
+pub fn format(Caddyfile) -> String
+
+pub fn format_source(String) -> (String, Array[ParseError])
+
+pub fn lex(String) -> LexResult
+
+pub fn parse(String) -> ParseResult
+
+pub fn parse_site_address(String) -> SiteAddress
+
+pub fn render_json(AuditReport) -> String
+
+pub fn render_markdown(AuditReport) -> String
+
+pub fn render_mermaid(Caddyfile) -> String
+
+pub fn render_sarif(AuditReport, uri? : String) -> String
+
+pub fn render_text(AuditReport) -> String
+
+pub fn version() -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct AuditReport {
+  findings : Array[Finding]
+  error_count : Int32
+  warning_count : Int32
+  info_count : Int32
+  site_count : Int32
+  snippet_count : Int32
+  upstream_count : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Caddyfile {
+  global_options : GlobalOptions?
+  snippets : Array[Snippet]
+  sites : Array[SiteBlock]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Directive {
+  name : String
+  args : Array[String]
+  block : Array[Directive]
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ExpansionResult {
+  caddyfile : Caddyfile
+  undefined_imports : Array[(String, Span)]
+  import_cycles : Array[(Array[String], Span)]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Finding {
+  rule_id : String
+  severity : Severity
+  message : String
+  hint : String
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub struct GlobalOptions {
+  directives : Array[Directive]
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub struct LexResult {
+  tokens : Array[Token]
+  errors : Array[ParseError]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ParseError {
+  message : String
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ParseResult {
+  caddyfile : Caddyfile
+  errors : Array[ParseError]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct RequestContext {
+  scheme : String
+  host : String
+  port : String
+  method_name : String
+  path : String
+  headers : Array[(String, String)]
+}
+pub fn RequestContext::new(scheme? : String, host~ : String, port? : String, method_name? : String, path~ : String, headers? : Array[(String, String)]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct RouteExplanation {
+  matched_site : String?
+  matched_handler : String?
+  matched_args : Array[String]
+  trace : Array[RouteTraceStep]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct RouteTraceStep {
+  subject : String
+  matched : Bool
+  detail : String
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub enum Severity {
+  Error
+  Warning
+  Info
+}
+pub fn Severity::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct SiteAddress {
+  raw : String
+  scheme : String
+  host : String
+  port : String
+  path : String
+  is_wildcard : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct SiteBlock {
+  addresses : Array[String]
+  directives : Array[Directive]
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Snippet {
+  name : String
+  directives : Array[Directive]
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Span {
+  line : Int32
+  col : Int32
+}
+pub fn Span::new(Int32, Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct Token {
+  kind : TokenKind
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
+pub enum TokenKind {
+  Word(String)
+  Quoted(String)
+  RawString(String)
+  Heredoc(String, String)
+  LBrace
+  RBrace
+  Newline
+  Comment(String)
+  Eof
+}
+
+#derive(Eq, @debug.Debug)
+pub struct UpstreamTarget {
+  site : String
+  matcher : String
+  upstream : String
+  span : Span
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,83 @@
+# moon_caddyfile
+
+Pure MoonBit **Caddyfile** parser, canonical formatter, snippet expander, request route simulator, and security auditor — zero external dependencies, deterministic, and portable across `wasm`, `wasm-gc`, `js`, and `native`.
+
+纯 MoonBit 实现的 **Caddyfile** 解析器、规范格式化工具、片段展开器、请求路由模拟器与安全审计引擎（零外部依赖，支持多后端编译）。
+
+## Features / 核心功能
+
+- **Full Caddyfile Lexer & Parser (`lex`, `parse`)**:
+  - Global options block (`{ ... }`), reusable snippets (`(name) { ... }`), multi-address site blocks, implicit single-site files, nested directive blocks, `#` comments, double-quoted strings, raw backtick strings, heredocs (`<<EOF ... EOF`), and placeholders (`{$ENV}`, `{http.request.uri}`).
+  - Multi-error recovery with 1-based `Span(line, col)` diagnostics.
+- **Canonical Formatter (`format`, `format_source`)**:
+  - Deterministic, idempotent Caddyfile pretty-printer (comparable to `caddy fmt`).
+- **Snippet Expander & Upstream Extractor (`expand_snippets`, `extract_upstreams`, `parse_site_address`)**:
+  - Recursive `import <snippet> [args...]` expansion with `{args[0]}` / `{args.0}` placeholder substitution and circular import detection.
+- **Security & Best-Practice Auditor (`audit`, `audit_source`)**:
+  - Built-in rules `CF001`–`CF010` covering undefined/circular snippet imports, duplicate site addresses, `auto_https off`, plain HTTP reverse proxies, `file_server browse`, missing HTTPS security headers, empty `reverse_proxy`, undefined `@matcher` references, and hardcoded credentials.
+- **Deterministic Request Route Simulator (`explain_route`)**:
+  - Evaluates exact host, wildcard host (`*.example.com`), catch-all port, inline path globs, named matchers (`path`, `method`, `header`), and `handle` / `handle_path` blocks with a step-by-step trace.
+- **Multi-Format Exporters**:
+  - `render_text` — Human-readable CLI summary
+  - `render_json` — Structured JSON report
+  - `render_markdown` — Markdown audit table
+  - `render_sarif` — SARIF 2.1.0 for GitHub Code Scanning / CI
+  - `render_mermaid` — Mermaid `flowchart LR` site-to-upstream topology
+
+## Quick Start / 快速上手
+
+### Run Tests / 运行测试
+
+```bash
+moon check
+moon test
+```
+
+### Run the Interactive Demo / 运行可执行示例
+
+```bash
+moon run cmd/main
+```
+
+### Library Usage / 库调用示例
+
+```moonbit nocheck
+let source =
+  #|api.example.com {
+  #|  reverse_proxy /v1/* 127.0.0.1:8080
+  #|}
+
+let (formatted, parse_errors) = @moon_caddyfile.format_source(source)
+let (report, _) = @moon_caddyfile.audit_source(source)
+let text = @moon_caddyfile.render_text(report)
+let sarif = @moon_caddyfile.render_sarif(report, uri="Caddyfile")
+
+let req = @moon_caddyfile.RequestContext::new(
+  host="api.example.com",
+  method_name="GET",
+  path="/v1/health",
+)
+let explanation = @moon_caddyfile.explain_route(
+  @moon_caddyfile.parse(source).caddyfile,
+  req,
+)
+```
+
+## Audit Rules / 审计规则列表
+
+| Rule ID | Severity | Description |
+| :--- | :--- | :--- |
+| `CF001` | Error | Undefined snippet referenced by `import` |
+| `CF002` | Error | Circular snippet `import` cycle detected |
+| `CF003` | Warning | Duplicate site address declared across site blocks |
+| `CF004` | Warning | `auto_https off` disables automatic TLS management |
+| `CF005` | Warning | Plain `http://` site exposes a `reverse_proxy` without TLS |
+| `CF006` | Warning | `file_server browse` exposes public directory listings |
+| `CF007` | Info | Public HTTPS site missing recommended security headers (`HSTS`, `X-Content-Type-Options`, `X-Frame-Options`) |
+| `CF008` | Error | `reverse_proxy` directive has no upstream target |
+| `CF009` | Warning | Directive references an undefined named matcher `@name` |
+| `CF010` | Warning | Hardcoded secret/hash in `basicauth` or `Authorization` header |
+
+## License
+
+Apache-2.0. See [LICENSE](./LICENSE).
