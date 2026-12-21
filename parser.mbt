@@ -62,13 +62,24 @@ fn is_snippet_header(s : String) -> String? {
 }
 
 ///|
-fn strip_trailing_comma(s : String) -> (String, Bool) {
-  if s.has_suffix(",") {
-    let chars = chars_of(s)
-    (slice_to_string(chars, 0, chars.length() - 1), true)
-  } else {
-    (s, false)
+fn split_comma_addresses(s : String) -> (Array[String], Bool) {
+  let out : Array[String] = []
+  let chars = chars_of(s)
+  let n = chars.length()
+  let mut start = 0
+  for i = 0; i < n; i = i + 1 {
+    if chars[i] == ',' {
+      if i > start {
+        out.push(slice_to_string(chars, start, i))
+      }
+      start = i + 1
+    }
   }
+  if start < n {
+    out.push(slice_to_string(chars, start, n))
+  }
+  let had_trailing_comma = n > 0 && chars[n - 1] == ','
+  (out, had_trailing_comma)
 }
 
 ///|
@@ -228,9 +239,11 @@ pub fn parse(source : String) -> ParseResult {
           match token_text(cur.kind) {
             Some(text) => {
               ignore(parser.advance())
-              let (clean, had_comma) = strip_trailing_comma(text)
-              if clean.length() > 0 {
-                raw_headers.push(clean)
+              let (parts, had_comma) = split_comma_addresses(text)
+              for part in parts {
+                if part.length() > 0 {
+                  raw_headers.push(part)
+                }
               }
               expect_more_addr = had_comma
             }

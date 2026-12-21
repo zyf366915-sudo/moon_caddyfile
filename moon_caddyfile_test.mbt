@@ -555,3 +555,129 @@ test "global order directive overrides standard directive order and rewrite runs
   assert_eq(r2.matched_handler, Some("reverse_proxy"))
   assert_eq(r2.matched_args, ["10.0.0.9:8080"])
 }
+
+///|
+test "lexer handles standalone backslash line continuation across LF and CRLF" {
+  let src = "example.com {\r\n  reverse_proxy \\\r\n    127.0.0.1:8080 \\\n    127.0.0.1:8081\r\n}\r\n"
+  let res = @moon_caddyfile.parse(src)
+  assert_eq(res.errors.length(), 0)
+  assert_eq(res.caddyfile.sites[0].directives.length(), 1)
+  assert_eq(res.caddyfile.sites[0].directives[0].args, [
+    "127.0.0.1:8080", "127.0.0.1:8081",
+  ])
+}
+
+///|
+test "parser splits comma-separated site addresses without spaces and parses IPv6" {
+  let src =
+    #|a.example.com,b.example.com {
+    #|  respond "ok" 200
+    #|}
+    #|http://[::1]:8080/api {
+    #|  reverse_proxy 127.0.0.1:9000
+    #|}
+  let res = @moon_caddyfile.parse(src)
+  assert_eq(res.errors.length(), 0)
+  assert_eq(res.caddyfile.sites[0].addresses, ["a.example.com", "b.example.com"])
+
+  let ipv6 = @moon_caddyfile.parse_site_address("http://[::1]:8080/api")
+  assert_eq(ipv6.scheme, "http")
+  assert_eq(ipv6.host, "[::1]")
+  assert_eq(ipv6.port, "8080")
+  assert_eq(ipv6.path, "/api")
+}
+
+///|
+test "router distinguishes http vs https schemes, explicit ports, and query strings" {
+  let src =
+    #|http://example.com {
+    #|  redir https://example.com{uri} 301
+    #|}
+    #|https://example.com {
+    #|  @search {
+    #|    path /search
+    #|    query q=moonbit
+    #|  }
+    #|  handle @search {
+    #|    reverse_proxy 10.0.0.5:8080
+    #|  }
+    #|  handle {
+    #|    file_server
+    #|  }
+    #|}
+    #|example.com:8443 {
+    #|  respond "alt-port" 200
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+
+  let http_req = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      scheme="http",
+      host="example.com",
+      path="/docs",
+    ),
+  )
+  assert_eq(http_req.matched_site, Some("http://example.com"))
+  assert_eq(http_req.matched_handler, Some("redir"))
+
+  let https_search = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      scheme="https",
+      host="example.com",
+      path="/search?q=moonbit&page=1",
+    ),
+  )
+  assert_eq(https_search.matched_site, Some("https://example.com"))
+  assert_eq(https_search.matched_handler, Some("reverse_proxy"))
+  assert_eq(https_search.matched_args, ["10.0.0.5:8080"])
+
+  let alt_port = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      scheme="https",
+      host="example.com",
+      port="8443",
+      path="/",
+    ),
+  )
+  assert_eq(alt_port.matched_site, Some("example.com:8443"))
+  assert_eq(alt_port.matched_handler, Some("respond"))
+}
+
+///|
+test "snippet variadic {args[:]} placeholder and not matcher work accurately" {
+  let src =
+    #|(multi_proxy) {
+    #|  reverse_proxy {args[:]}
+    #|}
+    #|app.example.com {
+    #|  @not_admin {
+    #|    not path /admin/*
+    #|  }
+    #|  handle @not_admin {
+    #|    import multi_proxy 10.0.0.1:8080
+    #|  }
+    #|  handle {
+    #|    respond "forbidden" 403
+    #|  }
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+
+  let pub_req = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(host="app.example.com", path="/home"),
+  )
+  assert_eq(pub_req.matched_handler, Some("reverse_proxy"))
+  assert_eq(pub_req.matched_args, ["10.0.0.1:8080"])
+
+  let admin_req = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="app.example.com",
+      path="/admin/panel",
+    ),
+  )
+  assert_eq(admin_req.matched_handler, Some("respond"))
+}

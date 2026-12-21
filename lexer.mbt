@@ -296,6 +296,20 @@ pub fn lex(source : String) -> LexResult {
       continue
     }
 
+    // Line continuation: `\` followed by optional horizontal space and newline (`\n` or `\r\n`)
+    if c == '\\' {
+      let mut k = i + 1
+      while k < n && is_horizontal_space(chars[k]) {
+        k = k + 1
+      }
+      if k < n && chars[k] == '\n' {
+        i = k + 1
+        line = line + 1
+        col = 1
+        continue
+      }
+    }
+
     // Bare word (may include placeholders like `{$PORT}`, `{http.request.uri}`)
     let start_span = Span::new(line, col)
     let buf = StringBuilder()
@@ -304,9 +318,18 @@ pub fn lex(source : String) -> LexResult {
       if is_horizontal_space(ch) || ch == '\n' {
         break
       }
-      if ch == '\\' && i + 1 < n && chars[i + 1] == '\n' {
-        // Line continuation
-        i = i + 2
+      if ch == '\\' &&
+        i + 1 < n &&
+        (
+          chars[i + 1] == '\n' ||
+          (chars[i + 1] == '\r' && i + 2 < n && chars[i + 2] == '\n')
+        ) {
+        // Line continuation at end of word
+        if chars[i + 1] == '\r' {
+          i = i + 3
+        } else {
+          i = i + 2
+        }
         line = line + 1
         col = 1
         break

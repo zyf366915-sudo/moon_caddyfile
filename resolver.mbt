@@ -58,6 +58,15 @@ fn replace_all(text : String, pattern : String, replacement : String) -> String 
 ///|
 fn substitute_args(text : String, args : Array[String]) -> String {
   let mut out = text
+  // Support Caddy v2 variadic `{args[:]}` placeholder
+  let all_buf = StringBuilder()
+  for idx = 0; idx < args.length(); idx = idx + 1 {
+    if idx > 0 {
+      all_buf.write_char(' ')
+    }
+    all_buf.write_string(args[idx])
+  }
+  out = replace_all(out, "{args[:]}", all_buf.to_string())
   for idx = 0; idx < args.length(); idx = idx + 1 {
     let k = idx.to_string()
     out = replace_all(out, "{args[" + k + "]}", args[idx])
@@ -234,14 +243,29 @@ pub fn parse_site_address(raw : String) -> SiteAddress {
   }
 
   let hp_chars = chars_of(host_port)
-  let colon_idx = find_char(hp_chars, ':', 0)
-  let (host, port) = if colon_idx >= 0 {
-    (
-      slice_to_string(hp_chars, 0, colon_idx),
-      slice_to_string(hp_chars, colon_idx + 1, hp_chars.length()),
-    )
+  let (host, port) = if hp_chars.length() > 0 && hp_chars[0] == '[' {
+    // Bracketed IPv6 literal, e.g. `[::1]:8080` or `[::1]`
+    let close_idx = find_char(hp_chars, ']', 1)
+    if close_idx >= 0 {
+      let ipv6_host = slice_to_string(hp_chars, 0, close_idx + 1)
+      if close_idx + 1 < hp_chars.length() && hp_chars[close_idx + 1] == ':' {
+        (ipv6_host, slice_to_string(hp_chars, close_idx + 2, hp_chars.length()))
+      } else {
+        (ipv6_host, "")
+      }
+    } else {
+      (host_port, "")
+    }
   } else {
-    (host_port, "")
+    let colon_idx = find_char(hp_chars, ':', 0)
+    if colon_idx >= 0 {
+      (
+        slice_to_string(hp_chars, 0, colon_idx),
+        slice_to_string(hp_chars, colon_idx + 1, hp_chars.length()),
+      )
+    } else {
+      (host_port, "")
+    }
   }
 
   let effective_scheme = if scheme.length() > 0 {

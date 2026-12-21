@@ -171,16 +171,28 @@ fn sort_directives_caddy_order(
 }
 
 ///|
+fn path_without_query(raw_path : String) -> String {
+  let chars = chars_of(raw_path)
+  let q = find_char(chars, '?', 0)
+  if q >= 0 {
+    slice_to_string(chars, 0, q)
+  } else {
+    raw_path
+  }
+}
+
+///|
 fn match_glob_path(pattern : String, path : String) -> Bool {
+  let clean_path = path_without_query(path)
   if pattern == "*" || pattern == "/*" {
     return true
   }
   if pattern.has_suffix("*") {
     let chars = chars_of(pattern)
     let prefix = slice_to_string(chars, 0, chars.length() - 1)
-    return path.has_prefix(prefix)
+    return clean_path.has_prefix(prefix)
   }
-  pattern == path
+  pattern == clean_path
 }
 
 ///|
@@ -213,8 +225,23 @@ fn strip_handle_path_prefix(pattern : String, path : String) -> String {
 }
 
 ///|
+fn effective_port(scheme : String, port : String) -> String {
+  if port.length() > 0 {
+    return port
+  }
+  if scheme.to_lower() == "http" {
+    "80"
+  } else {
+    "443"
+  }
+}
+
+///|
 fn match_site_address(addr : SiteAddress, req : RequestContext) -> Bool {
-  if addr.port.length() > 0 && req.port.length() > 0 && addr.port != req.port {
+  // Check effective scheme & port (e.g. `http://example.com` vs `https://example.com`, or `:8080`)
+  let addr_port = effective_port(addr.scheme, addr.port)
+  let req_port = effective_port(req.scheme, req.port)
+  if addr_port != req_port {
     return false
   }
   if addr.path.length() > 0 && !match_glob_path(addr.path, req.path) {
@@ -301,6 +328,20 @@ fn eval_matcher_condition(
     let key = args[0]
     let val = if args.length() >= 2 { args[1] } else { "" }
     return request_header_matches(req.headers, key, val)
+  }
+  if kind == "query" && args.length() >= 1 {
+    let chars = chars_of(req.path)
+    let q = find_char(chars, '?', 0)
+    if q < 0 {
+      return false
+    }
+    let query_str = slice_to_string(chars, q + 1, chars.length())
+    for expected in args {
+      if !query_str.contains(expected) {
+        return false
+      }
+    }
+    return true
   }
   true
 }
@@ -420,7 +461,8 @@ fn eval_directives_for_route(
       d.name == "encode" ||
       d.name == "log" ||
       d.name == "tls" ||
-      d.name == "root" {
+      d.name == "root" ||
+      d.name == "handle_errors" {
       continue
     }
 
