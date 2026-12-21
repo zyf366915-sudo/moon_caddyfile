@@ -197,7 +197,7 @@ pub fn lex(source : String) -> LexResult {
       continue
     }
 
-    // Heredoc: <<MARKER\n...\nMARKER
+    // Heredoc: <<MARKER\n...\n[indent]MARKER[ trailing tokens]
     if c == '<' && i + 1 < n && chars[i + 1] == '<' {
       let start_span = Span::new(line, col)
       i = i + 2
@@ -209,7 +209,8 @@ pub fn lex(source : String) -> LexResult {
         col = col + 1
       }
       let marker = marker_buf.to_string()
-      // Consume rest of opening line
+      let marker_len = chars_of(marker).length()
+      // Consume trailing whitespace/comments on the opening line up to '\n'
       while i < n && chars[i] != '\n' {
         i = i + 1
         col = col + 1
@@ -221,6 +222,7 @@ pub fn lex(source : String) -> LexResult {
       }
       let body_lines : Array[String] = []
       let mut found_end = false
+      let mut closing_indent = ""
       while i < n {
         let line_start = i
         while i < n && chars[i] != '\n' {
@@ -230,18 +232,42 @@ pub fn lex(source : String) -> LexResult {
         if line_end > line_start && chars[line_end - 1] == '\r' {
           line_end = line_end - 1
         }
+        // Measure leading horizontal whitespace on this line
+        let mut ws_end = line_start
+        while ws_end < line_end && is_horizontal_space(chars[ws_end]) {
+          ws_end = ws_end + 1
+        }
+        let rest = slice_to_string(chars, ws_end, line_end)
+        let is_closing = if marker_len > 0 && rest.has_prefix(marker) {
+          let after_idx = ws_end + marker_len
+          if after_idx >= line_end {
+            true
+          } else {
+            let next_ch = chars[after_idx]
+            is_horizontal_space(next_ch) ||
+            next_ch == '#' ||
+            next_ch == '{' ||
+            next_ch == '}'
+          }
+        } else {
+          false
+        }
+        if is_closing {
+          found_end = true
+          closing_indent = slice_to_string(chars, line_start, ws_end)
+          // Position lexer immediately after MARKER so trailing tokens (e.g. `HTML 200`)
+          // on the closing line are lexed as arguments of the same directive!
+          i = ws_end + marker_len
+          col = ws_end - line_start + marker_len + 1
+          break
+        }
         let current_line = slice_to_string(chars, line_start, line_end)
-        let trimmed = current_line.trim().to_owned()
+        body_lines.push(current_line)
         if i < n && chars[i] == '\n' {
           i = i + 1
           line = line + 1
           col = 1
         }
-        if trimmed == marker {
-          found_end = true
-          break
-        }
-        body_lines.push(current_line)
       }
       if !found_end {
         errors.push({
@@ -249,18 +275,24 @@ pub fn lex(source : String) -> LexResult {
           span: start_span,
         })
       }
+      let indent_len = chars_of(closing_indent).length()
       let body_buf = StringBuilder()
       for idx = 0; idx < body_lines.length(); idx = idx + 1 {
         if idx > 0 {
           body_buf.write_char('\n')
         }
-        body_buf.write_string(body_lines[idx])
+        let raw_line = body_lines[idx]
+        if indent_len > 0 && raw_line.has_prefix(closing_indent) {
+          let lc = chars_of(raw_line)
+          body_buf.write_string(slice_to_string(lc, indent_len, lc.length()))
+        } else {
+          body_buf.write_string(raw_line)
+        }
       }
       tokens.push({
         kind: Heredoc(marker, body_buf.to_string()),
         span: start_span,
       })
-      tokens.push({ kind: Newline, span: Span::new(line, col), })
       continue
     }
 
