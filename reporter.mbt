@@ -248,3 +248,82 @@ pub fn render_mermaid(cf : Caddyfile) -> String {
   }
   buf.to_string()
 }
+
+///|
+/// Render a Graphviz DOT directed graph of Sites -> Upstreams.
+pub fn render_dot(cf : Caddyfile) -> String {
+  let upstreams = extract_upstreams(cf)
+  let buf = StringBuilder()
+  buf.write_string("digraph caddyfile {\n")
+  buf.write_string("  rankdir=LR;\n")
+  for idx = 0; idx < upstreams.length(); idx = idx + 1 {
+    let u = upstreams[idx]
+    buf.write_string("  ")
+    buf.write_string(json_escape(u.site))
+    buf.write_string(" -> ")
+    buf.write_string(json_escape(u.upstream))
+    buf.write_string(" [label=")
+    buf.write_string(json_escape(u.matcher))
+    buf.write_string("];\n")
+  }
+  buf.write_string("}\n")
+  buf.to_string()
+}
+
+///|
+fn html_escape(s : String) -> String {
+  let buf = StringBuilder()
+  for c in s {
+    match c {
+      '&' => buf.write_string("&amp;")
+      '<' => buf.write_string("&lt;")
+      '>' => buf.write_string("&gt;")
+      '"' => buf.write_string("&quot;")
+      _ => buf.write_char(c)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+/// Render a self-contained offline HTML audit dashboard for an `AuditReport`.
+pub fn render_html(report : AuditReport) -> String {
+  let buf = StringBuilder()
+  buf.write_string("<!doctype html>\n<html lang=\"en\">\n<head>\n")
+  buf.write_string("<meta charset=\"utf-8\">\n")
+  buf.write_string("<title>moon_caddyfile Audit Report</title>\n")
+  buf.write_string(
+    "<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#1f2937}table{width:100%;border-collapse:collapse}th,td{border:1px solid #e5e7eb;padding:.5rem .75rem;text-align:left}th{background:#f9fafb}.error{color:#b91c1c;font-weight:600}.warning{color:#b45309;font-weight:600}.info{color:#1d4ed8;font-weight:600}</style>\n",
+  )
+  buf.write_string(
+    "</head>\n<body>\n<h1>Caddyfile Audit Report</h1>\n<p>Sites: ",
+  )
+  buf.write_string(report.site_count.to_string())
+  buf.write_string(" | Snippets: ")
+  buf.write_string(report.snippet_count.to_string())
+  buf.write_string(" | Upstreams: ")
+  buf.write_string(report.upstream_count.to_string())
+  buf.write_string(
+    "</p>\n<table><thead><tr><th>Rule</th><th>Severity</th><th>Line</th><th>Message</th><th>Hint</th></tr></thead><tbody>\n",
+  )
+  for f in report.findings {
+    let sev = f.severity.to_string()
+    buf.write_string("<tr><td><code>")
+    buf.write_string(html_escape(f.rule_id))
+    buf.write_string("</code></td><td class=\"")
+    buf.write_string(sev)
+    buf.write_string("\">")
+    buf.write_string(sev)
+    buf.write_string("</td><td>L")
+    buf.write_string(f.span.line.to_string())
+    buf.write_string(":")
+    buf.write_string(f.span.col.to_string())
+    buf.write_string("</td><td>")
+    buf.write_string(html_escape(f.message))
+    buf.write_string("</td><td>")
+    buf.write_string(html_escape(f.hint))
+    buf.write_string("</td></tr>\n")
+  }
+  buf.write_string("</tbody></table>\n</body>\n</html>\n")
+  buf.to_string()
+}
