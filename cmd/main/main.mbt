@@ -80,4 +80,19 @@ fn main {
 
   println("\n=== 4. Mermaid Upstream Topology ===")
   println(@caddy.render_mermaid(parsed.caddyfile))
+
+  println("=== 5. Graphviz DOT Topology ===")
+  println(@caddy.render_dot(parsed.caddyfile))
+
+  println("=== 6. Policy Posture Summary ===")
+  for p in @caddy.inspect_policies(parsed.caddyfile) {
+    println(
+      "  site=" +
+      p.site +
+      " hsts=" +
+      p.has_hsts.to_string() +
+      " wildcard_cors=" +
+      p.allows_wildcard_cors.to_string(),
+    )
+  }
 }
