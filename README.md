@@ -23,6 +23,8 @@ Pure MoonBit **Caddyfile** parser, canonical formatter, snippet expander, reques
   - Compares baseline vs. candidate Caddyfiles to report added/removed sites, changed upstreams, and newly introduced or resolved audit findings.
 - **TLS & CORS Policy Inspector (`inspect_policies`)**:
   - Summarizes per-site TLS mode (`AutoHttps`, `InternalCa`, `CustomCert`, `Disabled`), security headers, and wildcard CORS exposure.
+- **Caddy v2 JSON Config Adapter (`to_caddy_json`)**:
+  - Compiles a Caddyfile AST into Caddy v2's standard `apps.http.servers` JSON format (grouping sites by port, enforcing `directive_order`, translating `reverse_proxy`, `file_server`, `respond`, `redir`, `header`, `encode`, `rewrite`, `uri strip_prefix`, `root`, `handle`, `handle_path`, `route`, named matchers, `admin`, `auto_https`, and `tls` email).
 - **Multi-Format Exporters**:
   - `render_text` — Human-readable CLI summary
   - `render_json` — Structured JSON report
@@ -34,12 +36,21 @@ Pure MoonBit **Caddyfile** parser, canonical formatter, snippet expander, reques
 
 ## Quick Start / 快速上手
 
-### Run Tests / 运行测试
+### Run Tests (Wasm & JS Backends) / 多后端测试
 
 ```bash
 moon check
 moon test
+moon test --target js
 ```
+
+### Example Fixtures / 生产样例集
+
+See the [`examples/`](./examples/) directory for 4 realistic Caddyfile scenarios:
+- `examples/production_api.Caddyfile` — Reusable security-header snippet, named matchers, `handle_path` prefix stripping, multi-upstream load balancing
+- `examples/spa_and_redirect.Caddyfile` — HTTP→HTTPS redirect, SPA `file_server`, `handle_errors`
+- `examples/insecure_audit_demo.Caddyfile` — Deliberate misconfigurations triggering `CF004`/`CF005`/`CF006`/`CF010`
+- `examples/heredoc_and_order.Caddyfile` — Heredoc closing-line status codes (`HTML 200`), global `order` override, IPv6 address, and `route` literal-order block
 
 ### Run the Interactive Demo / 运行可执行示例
 

@@ -2,6 +2,13 @@
 
 All notable changes to `moon_caddyfile` are documented in this file.
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- **Caddy v2 JSON Config Adapter (`adapter.mbt` — `to_caddy_json`)**: Compiles parsed Caddyfiles into Caddy v2's standard `apps.http.servers` JSON format with port-based server grouping, directive ordering, named matcher translation (`path`, `method`, `host`, `header`, `query`, `not`), `handle_path` `strip_path_prefix`, `admin`/`auto_https`/`tls` global options.
+- **Production Example Fixtures (`examples/`)**: Added 4 realistic Caddyfile fixtures (`production_api.Caddyfile`, `spa_and_redirect.Caddyfile`, `insecure_audit_demo.Caddyfile`, `heredoc_and_order.Caddyfile`).
+- **Expanded Multi-Backend Test Suite**: Expanded from 22 to **32 blackbox tests**, verified passing on both `wasm` and `js` targets with 0 compiler warnings.
+
 ## [0.1.1] - 2026-12-21
 
 ### Fixed & Improved
