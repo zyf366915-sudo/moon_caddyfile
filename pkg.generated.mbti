@@ -54,6 +54,8 @@ pub fn render_sarif(AuditReport, uri? : String) -> String
 
 pub fn render_text(AuditReport) -> String
 
+pub fn to_caddy_json(Caddyfile) -> String
+
 pub fn version() -> String
 
 // Errors

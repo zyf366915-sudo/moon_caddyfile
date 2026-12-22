@@ -95,4 +95,7 @@ fn main {
       p.allows_wildcard_cors.to_string(),
     )
   }
+
+  println("\n=== 7. Caddy v2 JSON Config Adapter ===")
+  println(@caddy.to_caddy_json(parsed.caddyfile))
 }
