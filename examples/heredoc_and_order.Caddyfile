@@ -1,0 +1,22 @@
+# Showcases Caddy v2 Heredoc closing-line status codes, custom global directive
+# order, IPv6 site addresses, and literal-order `route` blocks.
+
+{
+	order file_server before reverse_proxy
+}
+
+example.com {
+	respond /status <<HTML
+		<!doctype html>
+		<html><body>OK</body></html>
+		HTML 200
+
+	route /raw/* {
+		file_server
+		respond "fallback" 200
+	}
+}
+
+http://[::1]:8080/health {
+	respond "healthy" 200
+}

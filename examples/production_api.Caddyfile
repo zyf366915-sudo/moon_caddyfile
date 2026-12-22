@@ -1,0 +1,38 @@
+# Production HTTPS API Gateway with reusable security headers,
+# named matchers, handle_path prefix stripping, and multi-upstream load balancing.
+
+{
+	email ops@example.com
+	admin off
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+}
+
+api.example.com {
+	import security_headers
+	encode zstd gzip
+
+	@v1_write {
+		path /v1/*
+		method POST PUT DELETE
+		header X-Api-Key
+	}
+
+	handle @v1_write {
+		reverse_proxy 10.0.1.10:8080 10.0.1.11:8080
+	}
+
+	handle_path /v2/* {
+		reverse_proxy 10.0.2.10:9000
+	}
+
+	handle {
+		respond "Not Found" 404
+	}
+}

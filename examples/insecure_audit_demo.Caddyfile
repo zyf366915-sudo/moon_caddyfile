@@ -1,0 +1,13 @@
+# Intentionally insecure Caddyfile for demonstrating CF001-CF010 audit rules.
+
+{
+	auto_https off
+}
+
+http://legacy.example.com {
+	file_server browse
+	reverse_proxy /api/* 127.0.0.1:8080
+	basic_auth /admin/* {
+		admin $2a$14$hardcodedExampleHashDoNotUseInProd
+	}
+}

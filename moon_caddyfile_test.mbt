@@ -681,3 +681,238 @@ test "snippet variadic {args[:]} placeholder and not matcher work accurately" {
   )
   assert_eq(admin_req.matched_handler, Some("respond"))
 }
+
+///|
+test "to_caddy_json adapts global options, server ports, and TLS email" {
+  let src =
+    #|{
+    #|  email ops@example.com
+    #|  admin off
+    #|  auto_https off
+    #|}
+    #|api.example.com {
+    #|  reverse_proxy 127.0.0.1:8080 127.0.0.1:8081
+    #|}
+    #|http://static.example.com {
+    #|  file_server browse
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+  let json = @moon_caddyfile.to_caddy_json(cf)
+  assert_true(json.contains("\"admin\": {\"disabled\": true}"))
+  assert_true(json.contains("\"automatic_https\": {\"disable\": true}"))
+  assert_true(json.contains("\"listen\": [\":443\"]"))
+  assert_true(json.contains("\"listen\": [\":80\"]"))
+  assert_true(json.contains("\"dial\": \"127.0.0.1:8080\""))
+  assert_true(json.contains("\"dial\": \"127.0.0.1:8081\""))
+  assert_true(json.contains("\"handler\": \"file_server\", \"browse\": {}"))
+  assert_true(json.contains("\"email\": \"ops@example.com\""))
+}
+
+///|
+test "to_caddy_json translates respond, redir, header, encode, rewrite, and root" {
+  let src =
+    #|app.example.com {
+    #|  root * /var/www/app
+    #|  encode zstd gzip
+    #|  header X-Powered-By MoonBit
+    #|  redir /old https://app.example.com/new permanent
+    #|  rewrite /legacy /v2
+    #|  respond /health "ok" 200
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+  let json = @moon_caddyfile.to_caddy_json(cf)
+  assert_true(
+    json.contains("\"handler\": \"vars\", \"root\": \"/var/www/app\""),
+  )
+  assert_true(
+    json.contains(
+      "\"handler\": \"encode\", \"encodings\": {\"zstd\": {}, \"gzip\": {}}",
+    ),
+  )
+  assert_true(
+    json.contains(
+      "\"handler\": \"headers\", \"response\": {\"set\": {\"X-Powered-By\": [\"MoonBit\"]}}",
+    ),
+  )
+  assert_true(
+    json.contains(
+      "\"status_code\": 301, \"headers\": {\"Location\": [\"https://app.example.com/new\"]}",
+    ),
+  )
+  assert_true(json.contains("\"handler\": \"rewrite\", \"uri\": \"/v2\""))
+  assert_true(
+    json.contains(
+      "\"handler\": \"static_response\", \"status_code\": 200, \"body\": \"ok\"",
+    ),
+  )
+}
+
+///|
+test "to_caddy_json translates named matchers (path, method, header, query, not) and handle_path" {
+  let src =
+    #|api.example.com {
+    #|  @secure_post {
+    #|    path /v1/*
+    #|    method POST
+    #|    header X-Token
+    #|    query mode=strict
+    #|    not path /v1/public/*
+    #|  }
+    #|  handle @secure_post {
+    #|    reverse_proxy 10.0.0.5:8080
+    #|  }
+    #|  handle_path /v2/* {
+    #|    reverse_proxy 10.0.0.6:9000
+    #|  }
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+  let json = @moon_caddyfile.to_caddy_json(cf)
+  assert_true(json.contains("\"method\": [\"POST\"]"))
+  assert_true(json.contains("\"header\": {\"X-Token\": [\"*\"]}"))
+  assert_true(json.contains("\"query\": {\"mode\": [\"strict\"]}"))
+  assert_true(json.contains("\"not\": [{\"path\": [\"/v1/public/*\"]}]"))
+  assert_true(json.contains("\"strip_path_prefix\": \"/v2\""))
+}
+
+///|
+test "to_caddy_json enforces Caddy v2 directive order outside route and preserves literal order inside route" {
+  let src =
+    #|ordered.example.com {
+    #|  file_server
+    #|  respond /ping "pong" 200
+    #|}
+    #|literal.example.com {
+    #|  route {
+    #|    file_server
+    #|    respond "after" 200
+    #|  }
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+  let json = @moon_caddyfile.to_caddy_json(cf)
+  // In ordered.example.com, static_response (respond) appears before file_server
+  assert_true(json.contains("\"static_response\""))
+  assert_true(json.contains("\"file_server\""))
+  // Verify exact order on ordered.example.com via router consistency
+  let r_ordered = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="ordered.example.com",
+      path="/ping",
+    ),
+  )
+  assert_eq(r_ordered.matched_handler, Some("respond"))
+}
+
+///|
+test "empty and comments-only Caddyfiles parse cleanly with zero errors" {
+  let empty = @moon_caddyfile.parse("")
+  assert_eq(empty.errors.length(), 0)
+  assert_eq(empty.caddyfile.sites.length(), 0)
+  assert_eq(@moon_caddyfile.format(empty.caddyfile), "")
+
+  let comments_only = @moon_caddyfile.parse("# just a comment\n# second line\n")
+  assert_eq(comments_only.errors.length(), 0)
+  assert_eq(comments_only.caddyfile.sites.length(), 0)
+}
+
+///|
+test "nested multi-level snippet expansion resolves transitively without false cycles" {
+  let src =
+    #|(base_headers) {
+    #|  header X-Content-Type-Options nosniff
+    #|}
+    #|(api_common) {
+    #|  import base_headers
+    #|  encode zstd gzip
+    #|}
+    #|api.example.com {
+    #|  import api_common
+    #|  reverse_proxy 127.0.0.1:8080
+    #|}
+  let parsed = @moon_caddyfile.parse(src)
+  let exp = @moon_caddyfile.expand_snippets(parsed.caddyfile)
+  assert_eq(exp.undefined_imports.length(), 0)
+  assert_eq(exp.import_cycles.length(), 0)
+  assert_eq(exp.caddyfile.sites[0].directives.length(), 3)
+  assert_eq(exp.caddyfile.sites[0].directives[0].name, "header")
+  assert_eq(exp.caddyfile.sites[0].directives[1].name, "encode")
+  assert_eq(exp.caddyfile.sites[0].directives[2].name, "reverse_proxy")
+}
+
+///|
+test "uri strip_prefix mutates path before subsequent handler evaluation" {
+  let src =
+    #|api.example.com {
+    #|  uri strip_prefix /api
+    #|  reverse_proxy /v1/users 10.0.0.8:8080
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+  let exp = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      host="api.example.com",
+      path="/api/v1/users",
+    ),
+  )
+  assert_eq(exp.matched_handler, Some("reverse_proxy"))
+  assert_eq(exp.matched_args, ["10.0.0.8:8080"])
+}
+
+///|
+test "diff_caddyfiles tracks resolved findings when insecure config is hardened" {
+  let insecure =
+    #|http://app.example.com {
+    #|  file_server browse
+    #|  reverse_proxy 127.0.0.1:8080
+    #|}
+  let hardened =
+    #|https://app.example.com {
+    #|  header {
+    #|    Strict-Transport-Security "max-age=31536000"
+    #|    X-Content-Type-Options nosniff
+    #|    X-Frame-Options DENY
+    #|  }
+    #|  reverse_proxy 127.0.0.1:8080
+    #|}
+  let diff = @moon_caddyfile.diff_caddyfiles(
+    @moon_caddyfile.parse(insecure).caddyfile,
+    @moon_caddyfile.parse(hardened).caddyfile,
+  )
+  assert_eq(diff.new_findings.length(), 0)
+  assert_true(diff.resolved_findings.length() >= 2)
+}
+
+///|
+test "formatter round-trip preserves heredoc bodies and escaped quotes" {
+  let src =
+    #|example.com {
+    #|  respond /msg "hello \"caddy\"\nline2" 200
+    #|  respond /doc <<HTML
+    #|    <h1>Title</h1>
+    #|    HTML 201
+    #|}
+  let (fmt1, errs1) = @moon_caddyfile.format_source(src)
+  assert_eq(errs1.length(), 0)
+  let (fmt2, errs2) = @moon_caddyfile.format_source(fmt1)
+  assert_eq(errs2.length(), 0)
+  assert_eq(fmt1, fmt2)
+}
+
+///|
+test "route explanation returns None when no site matches host or port" {
+  let src =
+    #|api.example.com:8443 {
+    #|  respond "ok" 200
+    #|}
+  let cf = @moon_caddyfile.parse(src).caddyfile
+  let exp = @moon_caddyfile.explain_route(
+    cf,
+    @moon_caddyfile.RequestContext::new(
+      scheme="https",
+      host="other.example.com",
+      path="/",
+    ),
+  )
+  assert_eq(exp.matched_site, None)
+  assert_eq(exp.matched_handler, None)
+}

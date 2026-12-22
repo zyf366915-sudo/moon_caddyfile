@@ -1,0 +1,23 @@
+# HTTP-to-HTTPS redirect + SPA frontend + custom error handling.
+
+http://app.example.com {
+	redir https://app.example.com{uri} 301
+}
+
+https://app.example.com {
+	root * /srv/www/dist
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+
+	reverse_proxy /api/* 127.0.0.1:4000
+	file_server
+
+	handle_errors {
+		respond "{http.error.status_code} {http.error.status_text}"
+	}
+}
