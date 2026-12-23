@@ -14,7 +14,9 @@ Pure MoonBit **Caddyfile** parser, canonical formatter, snippet expander, reques
 - **Snippet Expander & Upstream Extractor (`expand_snippets`, `extract_upstreams`, `parse_site_address`)**:
   - Recursive `import <snippet> [args...]` expansion with `{args[0]}` / `{args.0}` placeholder substitution and circular import detection.
 - **Security & Best-Practice Auditor (`audit`, `audit_source`)**:
-  - Built-in rules `CF001`–`CF010` covering undefined/circular snippet imports, duplicate site addresses, `auto_https off`, plain HTTP reverse proxies, `file_server browse`, missing HTTPS security headers, empty `reverse_proxy`, undefined `@matcher` references, and hardcoded credentials.
+  - 16 built-in rules (`CF001`–`CF016`) covering undefined/circular snippet imports, duplicate site addresses, `auto_https off`, plain HTTP reverse proxies, `file_server browse`, missing HTTPS security headers, empty `reverse_proxy`, undefined/unused `@matcher` references, hardcoded credentials, wildcard CORS + credentials, `tls_insecure_skip_verify`, shadowed catch-all `handle` blocks, exposed `admin 0.0.0.0`, and unused snippets.
+- **Testable CLI Core & CI Exit-Code Gate (`parse_cli_args`, `run_cli_on_source`)**:
+  - Typed subcommands (`fmt`, `audit --format ... --fail-on ...`, `adapt`, `topology`, `env`, `explain`, `help`) returning deterministic CI exit codes (`0` = ok, `1` = policy gate failed, `2` = parse error).
 - **Deterministic Request Route Simulator (`explain_route`, `directive_order`)**:
   - Follows Caddy v2's standard HTTP directive execution order (`redir` → `rewrite`/`uri` → `handle`/`handle_path` → `route` → `respond` → `reverse_proxy` → `file_server`), matcher specificity sorting, global `order` overrides, `handle_path` prefix stripping, and literal-order preservation inside `route { ... }` blocks, producing a step-by-step evaluation trace.
 - **Environment Placeholder Validator (`extract_env_placeholders`, `find_missing_env_vars`, `render_env_example`)**:
@@ -96,6 +98,12 @@ let explanation = @moon_caddyfile.explain_route(
 | `CF008` | Error | `reverse_proxy` directive has no upstream target |
 | `CF009` | Warning | Directive references an undefined named matcher `@name` |
 | `CF010` | Warning | Hardcoded secret/hash in `basicauth` or `Authorization` header |
+| `CF011` | Warning | Wildcard `Access-Control-Allow-Origin: *` combined with `Access-Control-Allow-Credentials: true` |
+| `CF012` | Warning | `tls_insecure_skip_verify` disables upstream TLS certificate verification |
+| `CF013` | Warning | Multiple unconditional catch-all `handle` blocks (later block is shadowed) |
+| `CF014` | Info | Named matcher `@name` declared but never referenced |
+| `CF015` | Warning | Global `admin 0.0.0.0:...` / `admin :...` exposes Caddy Admin API on all interfaces |
+| `CF016` | Info | Snippet `(name)` defined but never imported |
 
 ## License
 

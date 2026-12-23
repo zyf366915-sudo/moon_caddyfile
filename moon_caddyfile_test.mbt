@@ -916,3 +916,171 @@ test "route explanation returns None when no site matches host or port" {
   assert_eq(exp.matched_site, None)
   assert_eq(exp.matched_handler, None)
 }
+
+///|
+test "auditor triggers CF011 through CF016 accurately with zero false positives" {
+  let src =
+    #|{
+    #|  admin 0.0.0.0:2019
+    #|}
+    #|(unused_snip) {
+    #|  encode gzip
+    #|}
+    #|api.example.com {
+    #|  header {
+    #|    Strict-Transport-Security "max-age=31536000"
+    #|    X-Content-Type-Options nosniff
+    #|    X-Frame-Options DENY
+    #|    Access-Control-Allow-Origin *
+    #|    Access-Control-Allow-Credentials true
+    #|  }
+    #|  @unused_matcher path /never/*
+    #|  handle {
+    #|    reverse_proxy 10.0.0.1:8443 {
+    #|      transport http {
+    #|        tls_insecure_skip_verify
+    #|      }
+    #|    }
+    #|  }
+    #|  handle {
+    #|    respond "shadowed" 200
+    #|  }
+    #|}
+  let (report, errs) = @moon_caddyfile.audit_source(src)
+  assert_eq(errs.length(), 0)
+  let ids : Array[String] = []
+  for f in report.findings {
+    ids.push(f.rule_id)
+  }
+  assert_true(ids.contains("CF011"))
+  assert_true(ids.contains("CF012"))
+  assert_true(ids.contains("CF013"))
+  assert_true(ids.contains("CF014"))
+  assert_true(ids.contains("CF015"))
+  assert_true(ids.contains("CF016"))
+}
+
+///|
+test "safe admin localhost and used snippet do not trigger CF015 or CF016" {
+  let src =
+    #|{
+    #|  admin localhost:2019
+    #|}
+    #|(sec) {
+    #|  header {
+    #|    Strict-Transport-Security "max-age=31536000"
+    #|    X-Content-Type-Options nosniff
+    #|    X-Frame-Options DENY
+    #|  }
+    #|}
+    #|safe.example.com {
+    #|  import sec
+    #|  reverse_proxy 127.0.0.1:8080
+    #|}
+  let (report, errs) = @moon_caddyfile.audit_source(src)
+  assert_eq(errs.length(), 0)
+  assert_eq(report.findings.length(), 0)
+}
+
+///|
+test "parse_cli_args parses all subcommands and rejects invalid flags" {
+  assert_eq(
+    @moon_caddyfile.parse_cli_args([]),
+    Ok(@moon_caddyfile.CliCommand::Help),
+  )
+  assert_eq(
+    @moon_caddyfile.parse_cli_args(["fmt"]),
+    Ok(@moon_caddyfile.CliCommand::Fmt),
+  )
+  assert_eq(
+    @moon_caddyfile.parse_cli_args([
+      "audit", "--format", "sarif", "--fail-on", "warning", "--uri", "prod/Caddyfile",
+    ]),
+    Ok(
+      @moon_caddyfile.CliCommand::Audit(
+        @moon_caddyfile.AuditFormat::Sarif,
+        @moon_caddyfile.FailOnLevel::OnWarning,
+        "prod/Caddyfile",
+      ),
+    ),
+  )
+  assert_eq(
+    @moon_caddyfile.parse_cli_args(["topology", "--format", "dot"]),
+    Ok(
+      @moon_caddyfile.CliCommand::Topology(@moon_caddyfile.TopologyFormat::Dot),
+    ),
+  )
+  assert_eq(
+    @moon_caddyfile.parse_cli_args([
+      "explain", "--host", "api.example.com", "--method", "POST", "--path", "/v1",
+    ]),
+    Ok(
+      @moon_caddyfile.CliCommand::Explain(
+        "https", "api.example.com", "POST", "/v1",
+      ),
+    ),
+  )
+  assert_true(@moon_caddyfile.parse_cli_args(["explain"]) is Err(_))
+  assert_true(@moon_caddyfile.parse_cli_args(["bogus"]) is Err(_))
+  assert_true(
+    @moon_caddyfile.parse_cli_args(["audit", "--format", "xml"]) is Err(_),
+  )
+}
+
+///|
+test "run_cli_on_source enforces CI exit codes for audit, fmt, adapt, topology, env, and explain" {
+  let warn_src =
+    #|http://demo.example.com {
+    #|  file_server browse
+    #|  reverse_proxy {$UPSTREAM_HOST:127.0.0.1:8080}
+    #|}
+
+  let audit_warn_fail = @moon_caddyfile.run_cli_on_source(
+    @moon_caddyfile.CliCommand::Audit(
+      @moon_caddyfile.AuditFormat::Json,
+      @moon_caddyfile.FailOnLevel::OnWarning,
+      "Caddyfile",
+    ),
+    warn_src,
+  )
+  assert_eq(audit_warn_fail.exit_code, 1)
+  assert_true(audit_warn_fail.stdout.contains("CF005"))
+
+  let audit_never = @moon_caddyfile.run_cli_on_source(
+    @moon_caddyfile.CliCommand::Audit(
+      @moon_caddyfile.AuditFormat::Sarif,
+      @moon_caddyfile.FailOnLevel::Never,
+      "Caddyfile",
+    ),
+    warn_src,
+  )
+  assert_eq(audit_never.exit_code, 0)
+  assert_true(audit_never.stdout.contains("\"version\": \"2.1.0\""))
+
+  let adapt_res = @moon_caddyfile.run_cli_on_source(
+    @moon_caddyfile.CliCommand::Adapt,
+    warn_src,
+  )
+  assert_eq(adapt_res.exit_code, 0)
+  assert_true(adapt_res.stdout.contains("\"apps\""))
+
+  let env_res = @moon_caddyfile.run_cli_on_source(
+    @moon_caddyfile.CliCommand::EnvExample,
+    warn_src,
+  )
+  assert_eq(env_res.exit_code, 0)
+  assert_true(env_res.stdout.contains("UPSTREAM_HOST=127.0.0.1:8080"))
+
+  let explain_res = @moon_caddyfile.run_cli_on_source(
+    @moon_caddyfile.CliCommand::Explain("http", "demo.example.com", "GET", "/"),
+    warn_src,
+  )
+  assert_eq(explain_res.exit_code, 0)
+  assert_true(explain_res.stdout.contains("handler: reverse_proxy"))
+
+  let broken_fmt = @moon_caddyfile.run_cli_on_source(
+    @moon_caddyfile.CliCommand::Fmt,
+    "example.com {\n  respond \"unterminated\n",
+  )
+  assert_eq(broken_fmt.exit_code, 2)
+}

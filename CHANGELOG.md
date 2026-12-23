@@ -2,6 +2,13 @@
 
 All notable changes to `moon_caddyfile` are documented in this file.
 
+## [0.3.0] - 2026-12-23
+
+### Added
+- **Expanded Security & Hygiene Auditor (`CF011`–`CF016`)**: Added detection for wildcard CORS + credentials (`CF011`), `tls_insecure_skip_verify` (`CF012`), shadowed catch-all `handle` blocks (`CF013`), unused named matchers (`CF014`), exposed `admin` interface (`CF015`), and unused snippets (`CF016`).
+- **Typed CLI Core & CI Exit-Code Runner (`cli.mbt`)**: Added `parse_cli_args`, `cli_help_text`, and `run_cli_on_source` with `--fail-on never|error|warning` CI gate semantics.
+- **Tests & Packaging**: Expanded test suite to **36 blackbox tests** (100% passing on both `wasm` and `js` targets) and verified `moon package` readiness for `mooncakes.io`.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
