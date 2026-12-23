@@ -10,6 +10,8 @@ pub fn audit(Caddyfile) -> AuditReport
 
 pub fn audit_source(String) -> (AuditReport, Array[ParseError])
 
+pub fn cli_help_text() -> String
+
 pub fn diff_caddyfiles(Caddyfile, Caddyfile) -> ConfigDiff
 
 pub fn directive_order(Caddyfile) -> Array[String]
@@ -34,6 +36,8 @@ pub fn lex(String) -> LexResult
 
 pub fn parse(String) -> ParseResult
 
+pub fn parse_cli_args(Array[String]) -> Result[CliCommand, String]
+
 pub fn parse_site_address(String) -> SiteAddress
 
 pub fn render_diff_markdown(ConfigDiff) -> String
@@ -54,6 +58,8 @@ pub fn render_sarif(AuditReport, uri? : String) -> String
 
 pub fn render_text(AuditReport) -> String
 
+pub fn run_cli_on_source(CliCommand, String) -> CliOutput
+
 pub fn to_caddy_json(Caddyfile) -> String
 
 pub fn version() -> String
@@ -61,6 +67,15 @@ pub fn version() -> String
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum AuditFormat {
+  Text
+  Json
+  Markdown
+  Sarif
+  Html
+}
+
 #derive(Eq, @debug.Debug)
 pub struct AuditReport {
   findings : Array[Finding]
@@ -77,6 +92,23 @@ pub struct Caddyfile {
   global_options : GlobalOptions?
   snippets : Array[Snippet]
   sites : Array[SiteBlock]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CliCommand {
+  Fmt
+  Audit(AuditFormat, FailOnLevel, String)
+  Adapt
+  Topology(TopologyFormat)
+  EnvExample
+  Explain(String, String, String, String)
+  Help
+}
+
+#derive(Eq, @debug.Debug)
+pub struct CliOutput {
+  exit_code : Int32
+  stdout : String
 }
 
 #derive(Eq, @debug.Debug)
@@ -109,6 +141,13 @@ pub struct ExpansionResult {
   caddyfile : Caddyfile
   undefined_imports : Array[(String, Span)]
   import_cycles : Array[(Array[String], Span)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FailOnLevel {
+  Never
+  OnError
+  OnWarning
 }
 
 #derive(Eq, @debug.Debug)
@@ -245,6 +284,12 @@ pub enum TokenKind {
   Newline
   Comment(String)
   Eof
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TopologyFormat {
+  Mermaid
+  Dot
 }
 
 #derive(Eq, @debug.Debug)
