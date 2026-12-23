@@ -38,6 +38,14 @@ Pure MoonBit **Caddyfile** parser, canonical formatter, snippet expander, reques
 
 ## Quick Start / 快速上手
 
+### Install from mooncakes.io / 安装依赖
+
+```bash
+moon add zyf366915-sudo/moon_caddyfile
+```
+
+Published on [mooncakes.io/docs/zyf366915-sudo/moon_caddyfile](https://mooncakes.io/docs/zyf366915-sudo/moon_caddyfile).
+
 ### Run Tests (Wasm & JS Backends) / 多后端测试
 
 ```bash
