@@ -175,6 +175,17 @@ fn audit_directives_recursive(
       }
     }
 
+    // CF012: `reverse_proxy` disables upstream TLS certificate verification
+    if d.name == "tls_insecure_skip_verify" {
+      findings.push({
+        rule_id: "CF012",
+        severity: Warning,
+        message: "`tls_insecure_skip_verify` disables upstream TLS certificate validation",
+        hint: "Provide a trusted CA via `tls_trusted_ca_certs` instead of disabling certificate verification.",
+        span: d.span,
+      })
+    }
+
     if d.block.length() > 0 {
       audit_directives_recursive(d.block, defined_matchers, findings)
     }
@@ -182,7 +193,71 @@ fn audit_directives_recursive(
 }
 
 ///|
-/// Run all security and best-practice audit rules (`CF001`–`CF010`) on a parsed Caddyfile.
+fn collect_used_matchers(
+  directives : Array[Directive],
+  used : Array[String],
+) -> Unit {
+  for d in directives {
+    if !d.name.has_prefix("@") &&
+      d.args.length() > 0 &&
+      d.args[0].has_prefix("@") {
+      if !stack_contains(used, d.args[0]) {
+        used.push(d.args[0])
+      }
+    }
+    if d.block.length() > 0 {
+      collect_used_matchers(d.block, used)
+    }
+  }
+}
+
+///|
+fn collect_imported_snippets(
+  directives : Array[Directive],
+  imported : Array[String],
+) -> Unit {
+  for d in directives {
+    if d.name == "import" && d.args.length() >= 1 {
+      if !stack_contains(imported, d.args[0]) {
+        imported.push(d.args[0])
+      }
+    }
+    if d.block.length() > 0 {
+      collect_imported_snippets(d.block, imported)
+    }
+  }
+}
+
+///|
+fn has_header_value(
+  directives : Array[Directive],
+  key : String,
+  expected_val : String,
+) -> Bool {
+  for d in directives {
+    if d.name == "header" {
+      if d.args.length() >= 2 &&
+        str_contains_ci(d.args[0], key) &&
+        d.args[1].to_lower() == expected_val.to_lower() {
+        return true
+      }
+      for sub in d.block {
+        if str_contains_ci(sub.name, key) &&
+          sub.args.length() >= 1 &&
+          sub.args[0].to_lower() == expected_val.to_lower() {
+          return true
+        }
+      }
+    }
+    if d.block.length() > 0 && has_header_value(d.block, key, expected_val) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Run all security and best-practice audit rules (`CF001`–`CF016`) on a parsed Caddyfile.
 pub fn audit(cf : Caddyfile) -> AuditReport {
   let findings : Array[Finding] = []
   let expansion = expand_snippets(cf)
@@ -221,7 +296,7 @@ pub fn audit(cf : Caddyfile) -> AuditReport {
     })
   }
 
-  // CF004: `auto_https off` in global options
+  // CF004 & CF015: Global options checks (`auto_https off`, exposed `admin` API)
   match expanded_cf.global_options {
     Some(g) =>
       for d in g.directives {
@@ -234,8 +309,46 @@ pub fn audit(cf : Caddyfile) -> AuditReport {
             span: d.span,
           })
         }
+        if d.name == "admin" && d.args.length() > 0 {
+          let listen = d.args[0]
+          if listen.has_prefix("0.0.0.0:") ||
+            listen.has_prefix(":") ||
+            listen.has_prefix("[::]:") {
+            findings.push({
+              rule_id: "CF015",
+              severity: Warning,
+              message: "Global `admin " +
+              listen +
+              "` exposes the Caddy Admin API on all network interfaces",
+              hint: "Bind `admin` to `localhost:2019` or disable it with `admin off` in production.",
+              span: d.span,
+            })
+          }
+        }
       }
     None => ()
+  }
+
+  // CF016: Unused snippets defined but never imported by any site or snippet
+  let imported_snippets : Array[String] = []
+  for sn in cf.snippets {
+    collect_imported_snippets(sn.directives, imported_snippets)
+  }
+  for site in cf.sites {
+    collect_imported_snippets(site.directives, imported_snippets)
+  }
+  for sn in cf.snippets {
+    if !stack_contains(imported_snippets, sn.name) {
+      findings.push({
+        rule_id: "CF016",
+        severity: Info,
+        message: "Snippet `(" + sn.name + ")` is defined but never imported",
+        hint: "Remove unused snippets or reference it with `import " +
+        sn.name +
+        "`.",
+        span: sn.span,
+      })
+    }
   }
 
   // CF003: Duplicate site addresses across site blocks
@@ -311,8 +424,59 @@ pub fn audit(cf : Caddyfile) -> AuditReport {
       }
     }
 
+    // CF011: Wildcard CORS combined with Access-Control-Allow-Credentials: true
+    if has_wildcard_cors(site.directives) &&
+      has_header_value(
+        site.directives,
+        "Access-Control-Allow-Credentials",
+        "true",
+      ) {
+      findings.push({
+        rule_id: "CF011",
+        severity: Warning,
+        message: "Wildcard `Access-Control-Allow-Origin: *` combined with `Access-Control-Allow-Credentials: true`",
+        hint: "Specify explicit trusted origins instead of `*` when credentials are enabled.",
+        span: site.span,
+      })
+    }
+
+    // CF013: Duplicate unconditional catch-all `handle` block (second is unreachable)
+    let mut catchall_handle_count = 0
+    for d in site.directives {
+      if d.name == "handle" && d.args.length() == 0 {
+        catchall_handle_count = catchall_handle_count + 1
+        if catchall_handle_count > 1 {
+          findings.push({
+            rule_id: "CF013",
+            severity: Warning,
+            message: "Multiple unconditional catch-all `handle` blocks in the same site; later block is shadowed",
+            hint: "Merge fallback logic into a single catch-all `handle` block.",
+            span: d.span,
+          })
+        }
+      }
+    }
+
     let defined_matchers : Array[String] = []
     collect_named_matchers(site.directives, defined_matchers)
+    let used_matchers : Array[String] = []
+    collect_used_matchers(site.directives, used_matchers)
+    // CF014: Unused named matcher declared in site block
+    for d in site.directives {
+      if d.name.has_prefix("@") && !stack_contains(used_matchers, d.name) {
+        findings.push({
+          rule_id: "CF014",
+          severity: Info,
+          message: "Named matcher `" +
+          d.name +
+          "` is declared but never referenced",
+          hint: "Attach `" +
+          d.name +
+          "` to a directive or remove the unused matcher.",
+          span: d.span,
+        })
+      }
+    }
     audit_directives_recursive(site.directives, defined_matchers, findings)
   }
 
