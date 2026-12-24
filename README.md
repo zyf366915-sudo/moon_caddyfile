@@ -11,6 +11,8 @@ Pure MoonBit **Caddyfile** parser, canonical formatter, snippet expander, reques
   - Multi-error recovery with 1-based `Span(line, col)` diagnostics.
 - **Canonical Formatter (`format`, `format_source`)**:
   - Deterministic, idempotent Caddyfile pretty-printer (comparable to `caddy fmt`).
+- **Multi-File Virtual-FS Import Loader (`load_with_imports`, `match_file_glob`, `resolve_import_path`)**:
+  - Recursively expands top-level (`import sites/*.caddy`) and in-site (`import ./common/sec.caddy`) file imports with relative path normalization (`./`, `../`), deterministic lexicographical glob ordering (`*`, `?`, `**`), circular file import detection, and snippet precedence over file imports — zero host IO dependencies.
 - **Snippet Expander & Upstream Extractor (`expand_snippets`, `extract_upstreams`, `parse_site_address`)**:
   - Recursive `import <snippet> [args...]` expansion with `{args[0]}` / `{args.0}` placeholder substitution and circular import detection.
 - **Security & Best-Practice Auditor (`audit`, `audit_source`)**:

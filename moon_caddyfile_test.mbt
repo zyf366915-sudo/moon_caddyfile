@@ -1084,3 +1084,122 @@ test "run_cli_on_source enforces CI exit codes for audit, fmt, adapt, topology, 
   )
   assert_eq(broken_fmt.exit_code, 2)
 }
+
+///|
+test "resolve_import_path normalizes relative, parent, and nested paths" {
+  assert_eq(
+    @moon_caddyfile.resolve_import_path("Caddyfile", "./sites/*.caddy"),
+    "sites/*.caddy",
+  )
+  assert_eq(
+    @moon_caddyfile.resolve_import_path(
+      "etc/caddy/Caddyfile", "../shared/cors.caddy",
+    ),
+    "etc/shared/cors.caddy",
+  )
+  assert_eq(
+    @moon_caddyfile.resolve_import_path("sites/api.caddy", "common/sec.caddy"),
+    "sites/common/sec.caddy",
+  )
+}
+
+///|
+test "match_file_glob supports *, ?, and ** recursive wildcards" {
+  assert_true(
+    @moon_caddyfile.match_file_glob("sites/*.caddy", "sites/api.caddy"),
+  )
+  assert_eq(
+    @moon_caddyfile.match_file_glob("sites/*.caddy", "sites/nested/api.caddy"),
+    false,
+  )
+  assert_true(
+    @moon_caddyfile.match_file_glob(
+      "sites/**/*.caddy", "sites/nested/api.caddy",
+    ),
+  )
+  assert_true(@moon_caddyfile.match_file_glob("conf/v?.caddy", "conf/v2.caddy"))
+  assert_eq(
+    @moon_caddyfile.match_file_glob("conf/v?.caddy", "conf/v12.caddy"),
+    false,
+  )
+}
+
+///|
+test "load_with_imports expands top-level glob imports and in-site file fragments" {
+  let files : Array[@moon_caddyfile.VirtualFile] = [
+    @moon_caddyfile.VirtualFile::new(
+      "Caddyfile", "{\n  email ops@example.com\n}\nimport sites/*.caddy\n",
+    ),
+    @moon_caddyfile.VirtualFile::new(
+      "sites/b_web.caddy", "web.example.com {\n  import ../common/sec.caddy\n  file_server\n}\n",
+    ),
+    @moon_caddyfile.VirtualFile::new(
+      "sites/a_api.caddy", "api.example.com {\n  import ../common/sec.caddy\n  reverse_proxy 10.0.0.1:8080\n}\n",
+    ),
+    @moon_caddyfile.VirtualFile::new(
+      "common/sec.caddy", "header {\n  Strict-Transport-Security \"max-age=31536000\"\n  X-Content-Type-Options nosniff\n  X-Frame-Options DENY\n}\n",
+    ),
+  ]
+
+  let loaded = @moon_caddyfile.load_with_imports("Caddyfile", files)
+  assert_eq(loaded.parse_errors.length(), 0)
+  assert_eq(loaded.import_errors.length(), 0)
+  // Deterministic lexicographical glob order: a_api.caddy before b_web.caddy
+  assert_eq(loaded.caddyfile.sites.length(), 2)
+  assert_eq(loaded.caddyfile.sites[0].addresses, ["api.example.com"])
+  assert_eq(loaded.caddyfile.sites[1].addresses, ["web.example.com"])
+  // Imported security headers make audit pass with zero findings
+  let report = @moon_caddyfile.audit(loaded.caddyfile)
+  assert_eq(report.findings.length(), 0)
+  // End-to-end routing and JSON adaptation on loaded multi-file config
+  let route = @moon_caddyfile.explain_route(
+    loaded.caddyfile,
+    @moon_caddyfile.RequestContext::new(host="api.example.com", path="/v1"),
+  )
+  assert_eq(route.matched_handler, Some("reverse_proxy"))
+  let json = @moon_caddyfile.to_caddy_json(loaded.caddyfile)
+  assert_true(json.contains("10.0.0.1:8080"))
+  assert_true(json.contains("Strict-Transport-Security"))
+}
+
+///|
+test "load_with_imports detects circular file imports and missing files gracefully" {
+  let files : Array[@moon_caddyfile.VirtualFile] = [
+    @moon_caddyfile.VirtualFile::new(
+      "Caddyfile", "import a.caddy\nimport missing/*.caddy\n",
+    ),
+    @moon_caddyfile.VirtualFile::new("a.caddy", "import b.caddy\n"),
+    @moon_caddyfile.VirtualFile::new("b.caddy", "import a.caddy\n"),
+  ]
+  let loaded = @moon_caddyfile.load_with_imports("Caddyfile", files)
+  let mut saw_cycle = false
+  let mut saw_missing = false
+  for err in loaded.import_errors {
+    if err.kind == "import_cycle" {
+      saw_cycle = true
+    }
+    if err.kind == "missing_file" {
+      saw_missing = true
+    }
+  }
+  assert_true(saw_cycle)
+  assert_true(saw_missing)
+}
+
+///|
+test "load_with_imports gives snippet precedence over file import of same name" {
+  let files : Array[@moon_caddyfile.VirtualFile] = [
+    @moon_caddyfile.VirtualFile::new(
+      "Caddyfile", "(shared) {\n  respond \"from-snippet\" 200\n}\napp.example.com {\n  import shared\n}\n",
+    ),
+    @moon_caddyfile.VirtualFile::new("shared", "respond \"from-file\" 500\n"),
+  ]
+  let loaded = @moon_caddyfile.load_with_imports("Caddyfile", files)
+  assert_eq(loaded.import_errors.length(), 0)
+  let route = @moon_caddyfile.explain_route(
+    loaded.caddyfile,
+    @moon_caddyfile.RequestContext::new(host="app.example.com", path="/"),
+  )
+  assert_eq(route.matched_handler, Some("respond"))
+  assert_eq(route.matched_args, ["from-snippet", "200"])
+}

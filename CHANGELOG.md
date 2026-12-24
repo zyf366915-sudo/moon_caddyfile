@@ -2,6 +2,12 @@
 
 All notable changes to `moon_caddyfile` are documented in this file.
 
+## [0.4.0] - 2026-12-24
+
+### Added
+- **Multi-File Virtual-FS Import Loader (`loader.mbt`)**: Added `VirtualFile`, `FileImportError`, `LoadResult`, `resolve_import_path`, `match_file_glob` (`*`, `?`, `**`), and `load_with_imports` for deterministic expansion of top-level and in-site file `import` directives with cycle detection and snippet precedence.
+- **Tests**: Expanded blackbox test suite to **41 tests**, 100% passing on both `wasm` and `js` targets with 0 compiler warnings.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added
