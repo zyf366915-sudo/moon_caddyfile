@@ -34,6 +34,10 @@ pub fn inspect_policies(Caddyfile) -> Array[SitePolicySummary]
 
 pub fn lex(String) -> LexResult
 
+pub fn load_with_imports(String, Array[VirtualFile]) -> LoadResult
+
+pub fn match_file_glob(String, String) -> Bool
+
 pub fn parse(String) -> ParseResult
 
 pub fn parse_cli_args(Array[String]) -> Result[CliCommand, String]
@@ -57,6 +61,8 @@ pub fn render_mermaid(Caddyfile) -> String
 pub fn render_sarif(AuditReport, uri? : String) -> String
 
 pub fn render_text(AuditReport) -> String
+
+pub fn resolve_import_path(String, String) -> String
 
 pub fn run_cli_on_source(CliCommand, String) -> CliOutput
 
@@ -151,6 +157,14 @@ pub(all) enum FailOnLevel {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct FileImportError {
+  kind : String
+  path : String
+  message : String
+  span : Span
+}
+
+#derive(Eq, @debug.Debug)
 pub struct Finding {
   rule_id : String
   severity : Severity
@@ -169,6 +183,14 @@ pub struct GlobalOptions {
 pub struct LexResult {
   tokens : Array[Token]
   errors : Array[ParseError]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct LoadResult {
+  caddyfile : Caddyfile
+  loaded_files : Array[String]
+  parse_errors : Array[ParseError]
+  import_errors : Array[FileImportError]
 }
 
 #derive(Eq, @debug.Debug)
@@ -299,6 +321,13 @@ pub struct UpstreamTarget {
   upstream : String
   span : Span
 }
+
+#derive(Eq, @debug.Debug)
+pub struct VirtualFile {
+  path : String
+  content : String
+}
+pub fn VirtualFile::new(String, String) -> Self
 
 // Type aliases
 
