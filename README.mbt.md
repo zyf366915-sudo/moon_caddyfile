@@ -48,12 +48,20 @@ moon add zyf366915-sudo/moon_caddyfile
 
 Published on [mooncakes.io/docs/zyf366915-sudo/moon_caddyfile](https://mooncakes.io/docs/zyf366915-sudo/moon_caddyfile).
 
-### Run Tests (Wasm & JS Backends) / 多后端测试
+### Interactive Web Playground (Compiled from MoonBit to JS) / 交互式网页演示
 
 ```bash
-moon check
-moon test
-moon test --target js
+moon build --target js --release
+cp _build/js/release/build/cmd/web/web.js web/moon_caddyfile.js
+# Serve ./web with any static HTTP server, e.g. `python -m http.server -d web 8000`
+```
+
+### Run Tests (All 4 Backends: Wasm, Wasm-GC, JS, Native) / 全后端测试
+
+```bash
+moon check --deny-warn
+moon build --target all
+moon test --target all
 ```
 
 ### Example Fixtures / 生产样例集

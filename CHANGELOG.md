@@ -2,6 +2,12 @@
 
 All notable changes to `moon_caddyfile` are documented in this file.
 
+## [0.5.0] - 2026-12-27
+
+### Added
+- **Interactive Web Playground (`cmd/web` + `web/index.html`)**: Added MoonBit JS foreign-library exports (`#export_name`) for live browser Caddyfile formatting, 16-rule security auditing (Text & SARIF), Caddy v2 JSON adaptation, request route simulation, Mermaid topology, and `.env.example` generation.
+- **Toolchain & CI Hardening**: Upgraded to `moonc v1.0.0-rc3`, verified 41/41 tests passing across all 4 MoonBit backends (`wasm`, `wasm-gc`, `js`, `native`) with `moon check --deny-warn`, added explicit `moon build --target all` to `.github/workflows/stable_check.yml`, and refreshed `.mbti` formatting for clean CI `format diff`.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
