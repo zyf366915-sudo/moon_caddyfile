@@ -1,0 +1,7 @@
+import {
+  "zyf366915-sudo/moon_caddyfile" @caddy,
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
